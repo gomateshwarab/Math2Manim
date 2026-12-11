@@ -41,8 +41,10 @@ scene, [`validation.py`](src/mathfilm/validation.py) checks it: it must parse, c
 one Scene class, use no blocked imports or calls, and move the camera only with `move_camera()`.
 If the check fails, the fault list goes back to the composer for a repair (up to `--max-repairs`).
 
-All provider-specific code is one function, `complete()` in [`llm.py`](src/mathfilm/llm.py).
-To use another model provider, change that function only.
+The film is planned and written by **Google Gemini** through the official
+[`google-genai`](https://pypi.org/project/google-genai/) SDK. All provider-specific code is one
+function, `complete()` in [`llm.py`](src/mathfilm/llm.py). To use another model provider,
+change that file only.
 
 ## Quick start
 
@@ -63,21 +65,28 @@ git clone https://github.com/gomateshwarab/Math2Manim.git
 cd Math2Manim
 python3 -m venv .venv && source .venv/bin/activate
 pip install -e ".[dev,render]"
-python -m pytest                                    # 5 offline tests, no API key needed
+python -m pytest                                    # offline tests, no API key needed
 mathfilm run "Why is a^2 + b^2 = c^2?" --offline --render   # renders the sample film
 ```
 
 Make a real film:
 
 ```bash
-export ANTHROPIC_API_KEY="your-key"     # never commit this
+export GEMINI_API_KEY="your-key"        # from https://aistudio.google.com/apikey; never commit it
 mathfilm doctor                         # checks manim, ffmpeg, latex and the key
 mathfilm run "Why does 1 + 1/4 + 1/9 + ... equal pi^2/6?"            # plan only
 mathfilm run "Why does 1 + 1/4 + 1/9 + ... equal pi^2/6?" --render -q l   # plan + 480p render
 mathfilm runs                           # list runs
 ```
 
-The default model is `claude-sonnet-5-5`. Set `MATHFILM_MODEL` to use another one.
+The default model is `gemini-3.8-flash`. Set `MATHFILM_MODEL` to use another Gemini model,
+for example a Pro or Argon model for harder topics:
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `GEMINI_API_KEY` (or `GOOGLE_API_KEY`) | — | Your Gemini API key (required for real runs) |
+| `MATHFILM_MODEL` | `gemini-3.8-flash` | Gemini model ID used by every stage |
+| `MATHFILM_MAX_OUTPUT_TOKENS` | `32768` | Reply length limit; the composer writes a whole scene file |
 
 ## Commands
 
@@ -109,7 +118,7 @@ src/mathfilm/
   agents/*.md      the six stage charters
   models.py        RunRequest and RunManifest (Pydantic) and file names
   stages.py        the ordered stage table
-  llm.py           model call, JSON and Python extraction
+  llm.py           Gemini API call, JSON and Python extraction
   validation.py    static checks of the generated scene
   offline.py       fixed artifacts and scene for tests
   harness.py       runs stages, repairs, renders, writes the manifest

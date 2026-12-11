@@ -4,7 +4,8 @@
 
 - `src/mathfilm/stages.py` holds the ordered stage table. The harness loops over it and knows no
   stage names. To add a stage: add one row and one charter in `src/mathfilm/agents/`.
-- `src/mathfilm/llm.py` is the only file that talks to a model provider (`complete()`).
+- `src/mathfilm/llm.py` is the only file that talks to a model provider (`complete()`), using the
+  Google Gemini API via the `google-genai` SDK. Keep all Gemini-specific code in that file.
 - `src/mathfilm/harness.py` writes everything for a run into `runs/<run-id>/` and updates
   `manifest.json` after each stage.
 - `src/mathfilm/validation.py` runs before every render. If you add a rule to the composer

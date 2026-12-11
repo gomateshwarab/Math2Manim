@@ -4,11 +4,10 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import shutil
 from pathlib import Path
 
-from mathfilm import __version__, harness
+from mathfilm import __version__, harness, llm
 from mathfilm.models import RunRequest
 
 
@@ -33,8 +32,9 @@ def doctor() -> int:
         found = shutil.which(tool)
         print(f"{tool:8} {'ok' if found else 'MISSING'}")
         ok = ok and bool(found)
-    key = bool(os.environ.get("ANTHROPIC_API_KEY"))
-    print(f"api key  {'set' if key else 'MISSING'}")  # never print the key itself
+    key = bool(llm.api_key())
+    print(f"api key  {'set' if key else 'MISSING'} (GEMINI_API_KEY)")  # never print the key
+    print(f"model    {llm.DEFAULT_MODEL}")
     return 0 if ok and key else 1
 
 
