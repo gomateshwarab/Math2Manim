@@ -9,12 +9,12 @@ import subprocess
 from datetime import datetime, timezone
 from pathlib import Path
 
-from mathfilm import llm
+from mathfilm import companions, llm
 from mathfilm.models import (
     MANIFEST_FILE, MEDIA_DIR, REQUEST_FILE, SCENE_FILE, VALIDATION_FILE,
-    RunManifest, RunRequest,
+    CompanionResult, RunManifest, RunRequest,
 )
-from mathfilm.offline import OFFLINE_SCENE, offline_artifacts
+from mathfilm.offline import OFFLINE_COMPANIONS, OFFLINE_SCENE, offline_artifacts
 from mathfilm.stages import STAGES, load_charter, stage_prompt
 from mathfilm.validation import validate_scene
 
@@ -65,6 +65,7 @@ def run(request: RunRequest, runs_dir: Path = Path("runs")) -> RunManifest:
             raise RuntimeError("scene failed validation: " + "; ".join(failures))
 
         manifest.scene_name = scene_name
+        _run_companions(run_dir, request, manifest, save)
         if request.render:
             manifest.video_path = render(run_dir, scene_name, request.quality)
         manifest.status = "completed"
@@ -101,6 +102,70 @@ def _repair(run_dir: Path, failures: list[str]) -> None:
         + "\n- ".join(failures) + "\n\nFILE:\n" + source,
     )
     (run_dir / SCENE_FILE).write_text(llm.extract_python(text), encoding="utf-8")
+
+
+def _run_companions(run_dir: Path, request: RunRequest, manifest: RunManifest, save) -> None:
+    """Write and check each companion. A companion failure never fails the film."""
+    for companion in companions.select(request.companions):
+        try:
+            result = _run_companion(companion, run_dir, request)
+        except Exception as exc:  # recorded in the manifest, the film goes on
+            result = CompanionResult(status="failed", artifact=companion.artifact,
+                                     notes=companion.notes, error=str(exc))
+        manifest.companions[companion.name] = result
+        save()
+        print(f"  [{companion.name:12}] -> {companion.artifact} ({result.status})")
+
+
+def _companion_prompt(run_dir: Path, prompt: str) -> str:
+    prior = {s.artifact: json.loads((run_dir / s.artifact).read_text()) for s in STAGES}
+    scene = (run_dir / SCENE_FILE).read_text(encoding="utf-8")
+    return stage_prompt(prompt, prior) + f"\n\n{SCENE_FILE}:\n```python\n{scene}```"
+
+
+def _write_companion(companion: companions.Companion, run_dir: Path, text: str) -> None:
+    (run_dir / companion.artifact).write_text(
+        llm.extract_code(text, *companion.fences), encoding="utf-8")
+    try:
+        _write_json(run_dir / companion.notes, llm.extract_json(text))
+    except llm.LLMError:
+        pass  # the claim map is useful but optional; the file is what gets checked
+
+
+def _run_companion(companion: companions.Companion, run_dir: Path,
+                   request: RunRequest) -> CompanionResult:
+    if request.offline:
+        source, notes = OFFLINE_COMPANIONS[companion.name]
+        (run_dir / companion.artifact).write_text(source, encoding="utf-8")
+        _write_json(run_dir / companion.notes, notes)
+    else:
+        text = llm.complete(load_charter(companion), _companion_prompt(run_dir, request.prompt))
+        (run_dir / f"{companion.name}.raw.txt").write_text(text, encoding="utf-8")
+        _write_companion(companion, run_dir, text)
+
+    repairs = 0
+    failures, build = companions.check(companion, run_dir)
+    while failures and not request.offline and repairs < request.max_repairs:
+        repairs += 1
+        source = (run_dir / companion.artifact).read_text(encoding="utf-8")
+        text = llm.complete(
+            load_charter(companion),
+            f"Repair this {companion.name} file. Return the JSON object and the complete "
+            f"file in one ```{companion.fences[0]} block.\n\nFAILURES:\n- "
+            + "\n- ".join(failures) + "\n\nFILE:\n" + source,
+        )
+        (run_dir / f"{companion.name}.repair{repairs}.raw.txt").write_text(text, encoding="utf-8")
+        _write_companion(companion, run_dir, text)
+        failures, build = companions.check(companion, run_dir)
+
+    if failures:
+        status = companions.FAILED
+    elif build.get("ran"):
+        status = companions.PASSED
+    else:
+        status = companions.CHECKED
+    return CompanionResult(status=status, artifact=companion.artifact, notes=companion.notes,
+                           repairs=repairs, failures=failures, build=build)
 
 
 def render(run_dir: Path, scene_name: str, quality: str) -> str:

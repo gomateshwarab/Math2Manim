@@ -90,9 +90,15 @@ def extract_json(text: str) -> dict:
     return value
 
 
+def extract_code(text: str, *languages: str) -> str:
+    """Return the code in the first fence tagged with one of ``languages``."""
+    tags = "|".join(re.escape(lang) for lang in languages)
+    match = re.search(rf"```(?:{tags})[ \t]*\n(.*?)```", text, re.DOTALL)
+    if not match:
+        raise LLMError(f"reply has no ```{languages[0]} block")
+    return match.group(1).strip() + "\n"
+
+
 def extract_python(text: str) -> str:
     """Return the code in the first ```python fence of a reply."""
-    match = re.search(r"```python\s*(.*?)```", text, re.DOTALL)
-    if not match:
-        raise LLMError("reply has no ```python block")
-    return match.group(1).strip() + "\n"
+    return extract_code(text, "python")
