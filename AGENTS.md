@@ -8,6 +8,9 @@
   Google Gemini API via the `google-genai` SDK. Keep all Gemini-specific code in that file.
 - `src/mathfilm/harness.py` writes everything for a run into `runs/<run-id>/` and updates
   `manifest.json` after each stage.
+- `src/mathfilm/companions.py` holds the companion table (now: `lean`). A companion runs after the
+  scene passes validation and before render. It checks the film; it must never fail the film.
+  The harness catches every companion error and records it in `manifest.companions`.
 - `src/mathfilm/validation.py` runs before every render. If you add a rule to the composer
   charter, add a matching check here when it can be checked statically.
 
@@ -25,5 +28,8 @@ mathfilm run "..." --offline --render  # end-to-end rehearsal with the fixed sce
 - Tests must not call a model. Use `offline=True` or monkeypatch `llm.complete`.
 - Keep failed runs; do not delete run folders in code.
 - The static check is not a sandbox. Do not describe it as one.
+- The Lean static check never accepts `sorry`, `admit`, new axioms or `native_decide`. Do not
+  weaken it to make a run pass; a claim that cannot be proved is omitted, not assumed.
+- Tests must not need Lean. Monkeypatch `subprocess.run` in `companions` to fake `lake`.
 - Generated scenes target Manim Community v0.19 (`ThreeDScene`; move the camera with
   `move_camera()` / `set_camera_orientation()`, never `self.camera.animate`).

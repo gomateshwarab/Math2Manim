@@ -21,6 +21,19 @@ class RunRequest(BaseModel):
     quality: Quality = "l"
     max_repairs: int = Field(default=2, ge=0, le=5)
     offline: bool = False
+    companions: list[str] = Field(default_factory=lambda: ["lean"])
+
+
+class CompanionResult(BaseModel):
+    """Outcome of one companion (for example the Lean file). Never fails the film."""
+
+    status: Literal["passed", "static_only", "failed"]
+    artifact: str
+    notes: str
+    repairs: int = 0
+    failures: list[str] = Field(default_factory=list)
+    build: dict = Field(default_factory=dict)
+    error: str | None = None
 
 
 class RunManifest(BaseModel):
@@ -35,4 +48,5 @@ class RunManifest(BaseModel):
     repairs: int = 0
     scene_name: str | None = None
     video_path: str | None = None
+    companions: dict[str, CompanionResult] = Field(default_factory=dict)
     error: str | None = None

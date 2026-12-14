@@ -13,8 +13,11 @@ Ask a question about a mathematical idea. Get back a Manim film.
       v                                                         |
  runs/<run-id>/  <-- every stage output is kept as JSON   static check + repair
                                                                 |
-                                                                v
-                                                          manim -> MP4
+                                            +-------------------+
+                                            |                   |
+                                            v                   v
+                         Lean companion: Companion.lean    manim -> MP4
+                         static check (+ lake env lean) + repair
 ```
 
 [![Offline sample film](docs/showcase/offline-sample.gif)](docs/showcase/offline-sample.mp4)
@@ -45,6 +48,49 @@ The film is planned and written by **Google Gemini** through the official
 [`google-genai`](https://pypi.org/project/google-genai/) SDK. All provider-specific code is one
 function, `complete()` in [`llm.py`](src/mathfilm/llm.py). To use another model provider,
 change that file only.
+
+## The Lean companion
+
+Every film also gets a **companion Lean 4 file**, `Companion.lean`. The film does not
+depend on it; the file is a check on the film.
+
+1. The math director lists every claim the film says is true, with an id (`claims` in `04_math.json`).
+2. The Lean author ([`agents/lean.md`](src/mathfilm/agents/lean.md)) reads every stage output and
+   `scene.py`, and writes one theorem for each claim that it can prove with Mathlib. A claim that
+   it cannot prove is left out and listed as `omitted`, never stated with `sorry`. Every number
+   that the film shows is checked with `#guard` in a `Numeric` namespace. The file ends with
+   `#print axioms`. The claim map goes to `07_lean_claims.json`.
+3. [`companions.py`](src/mathfilm/companions.py) checks the file statically: only `import Mathlib`,
+   no `sorry`, `admit`, `axiom`, `native_decide`, `unsafe`, `@[extern]` or `@[implemented_by]`,
+   at least one theorem, and a `#print axioms` audit.
+4. If `MATHFILM_LEAN_PROJECT` names a Lake project that requires Mathlib, the Lean kernel checks
+   the file with `lake env lean`. The `#print axioms` output must show only `propext`,
+   `Classical.choice` and `Quot.sound`; `sorryAx` or any other axiom is a failure.
+5. Failures go back to the Lean author for repair (up to `--max-repairs`).
+
+The result is in `manifest.json` under `companions.lean.status`:
+
+| Status | Meaning |
+|---|---|
+| `passed` | The Lean kernel accepted the file and the axiom audit is clean |
+| `static_only` | The static check passed; no Lean project is set, so the kernel did not run |
+| `failed` | The file still has faults after all repairs (see `failures`). The film is not affected |
+
+A proved theorem shows that the formal statement is true. It does not show that the formal
+statement says what the film says; read the claim map and the theorem statements.
+
+To set up the kernel check once (this downloads the prebuilt Mathlib cache, several GB):
+
+```bash
+curl https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -sSf | sh
+lake +leanprover-community/mathlib4:lean-toolchain new mathfilm-lean math
+cd mathfilm-lean && lake exe cache get && cd ..
+export MATHFILM_LEAN_PROJECT="$PWD/mathfilm-lean"
+mathfilm doctor                    # shows the Lean project, lean-toolchain and lake
+mathfilm lean runs/<run-id>        # check an earlier run's Companion.lean again
+```
+
+Use `mathfilm run ... --no-lean` to make a film without the companion (one model call fewer).
 
 ## Quick start
 
@@ -87,14 +133,17 @@ for example a Pro or Argon model for harder topics:
 | `GEMINI_API_KEY` (or `GOOGLE_API_KEY`) | — | Your Gemini API key (required for real runs) |
 | `MATHFILM_MODEL` | `gemini-3.8-flash` | Gemini model ID used by every stage |
 | `MATHFILM_MAX_OUTPUT_TOKENS` | `32768` | Reply length limit; the composer writes a whole scene file |
+| `MATHFILM_LEAN_PROJECT` | — | Lake project that requires Mathlib; enables the Lean kernel check |
+| `MATHFILM_LEAN_TIMEOUT` | `900` | Seconds that `lake env lean` may take for one file |
 
 ## Commands
 
 | Command | What it does |
 |---|---|
-| `mathfilm run PROMPT [--render] [-q l\|m\|h\|p\|k] [--max-repairs N] [--offline]` | Plan a film, write `scene.py`, and render it if `--render` is given |
-| `mathfilm runs` | List the run folders with their status |
-| `mathfilm doctor` | Check the tools and whether the API key is set (it never prints the key) |
+| `mathfilm run PROMPT [--render] [-q l\|m\|h\|p\|k] [--max-repairs N] [--offline] [--no-lean]` | Plan a film, write `scene.py` and `Companion.lean`, and render it if `--render` is given |
+| `mathfilm runs` | List the run folders with their status and Lean status |
+| `mathfilm lean RUN_DIR` | Check the `Companion.lean` of an earlier run again |
+| `mathfilm doctor` | Check the tools, the Lean project and whether the API key is set (it never prints the key) |
 
 ## A run folder
 
@@ -106,6 +155,10 @@ runs/20261208-193528-why-is-a-2-b-2-c-2/
   <stage>.raw.txt    the raw model reply of each stage
   scene.py           the generated Manim scene
   validation.json    result of the static check
+  07_lean_claims.json  which film claims the Lean file proves, and which it omits
+  Companion.lean     the Lean 4 + Mathlib companion file
+  lean.raw.txt       the raw reply of the Lean author (and lean.repairN.raw.txt)
+  lean_build.log     output of lake env lean (only when MATHFILM_LEAN_PROJECT is set)
   media/             Manim output (MP4)
 ```
 
@@ -115,11 +168,12 @@ Failed runs keep all their files, so you can see which stage to improve.
 
 ```
 src/mathfilm/
-  agents/*.md      the six stage charters
+  agents/*.md      the six stage charters and the Lean author charter (lean.md)
   models.py        RunRequest and RunManifest (Pydantic) and file names
   stages.py        the ordered stage table
   llm.py           Gemini API call, JSON and Python extraction
   validation.py    static checks of the generated scene
+  companions.py    the companion table: Lean static check, lake build, axiom audit
   offline.py       fixed artifacts and scene for tests
   harness.py       runs stages, repairs, renders, writes the manifest
   cli.py           mathfilm run | runs | doctor
